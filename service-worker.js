@@ -2,7 +2,7 @@
    비유: 앱과 인터넷 사이에 서 있는 '비서'. 처음 방문 때 필요한 파일을
    서랍(Cache Storage)에 넣어 두었다가, 오프라인이면 서랍에서 꺼내 줍니다. */
 'use strict';
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const CACHE = 'smart-alarm-' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './script.js', './manifest.json',

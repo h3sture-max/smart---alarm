@@ -14,8 +14,15 @@ function ok(cond, name, extra = '') {
   else { fail++; console.log('  ❌ ' + name + (extra ? '  ' + extra : '')); }
 }
 
+// 설치 권유 팝업이 다른 테스트의 클릭을 가리지 않도록 '설치된 앱으로 실행 중' 상태를 흉내 냅니다.
+const ASSUME_INSTALLED = () => {
+  const mm = window.matchMedia.bind(window);
+  window.matchMedia = q => (/display-mode:\s*standalone/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q));
+};
 async function fresh(browser, time, opts = {}) {
+  const promo = opts.promo; delete opts.promo;
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 900 }, timezoneId: 'America/New_York', locale: 'ko-KR' }, opts));
+  if (!promo) await ctx.addInitScript(ASSUME_INSTALLED);
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
@@ -323,6 +330,7 @@ async function solveMath(page) {
     ok((await page.textContent('#wakeStatus')).length > 3, '상태 안내 표시: ' + (await page.textContent('#wakeStatus')));
     // 미지원 브라우저 시뮬레이션
     const ctx2 = await browser.newContext();
+    await ctx2.addInitScript(ASSUME_INSTALLED);
     const p2 = await ctx2.newPage();
     await p2.addInitScript(() => { delete Navigator.prototype.wakeLock; });
     p2.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
@@ -344,6 +352,7 @@ async function solveMath(page) {
     await ctx.close();
     // 헤드리스 Chromium은 알림 권한이 항상 'denied'로 보고되므로, 권한을 'granted'로 흉내 내고 표시 호출을 기록합니다.
     const g = await browser.newContext({ timezoneId: 'America/New_York' });
+    await g.addInitScript(ASSUME_INSTALLED);
     await g.addInitScript(() => {
       window.__notes = [];
       Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
@@ -440,9 +449,64 @@ async function solveMath(page) {
     await m.ctx.close();
   }
 
+  console.log('\n[설치 권유 팝업]');
+  {
+    const { ctx, page } = await fresh(browser, KST('2026-12-07T06:59:50'), { promo: true });
+    await page.waitForSelector('#installPromo', { state: 'visible', timeout: 5000 });
+    ok(true, '앱을 열면 설치 권유 팝업 표시');
+    ok((await page.textContent('#promoSub')).includes('바탕화면'), '열 때 문구: ' + await page.textContent('#promoSub'));
+    ok(await page.isVisible('#promoManual') && (await page.locator('#promoSteps li').count()) >= 2, '설치 버튼 이벤트가 없을 때 → 브라우저별 설치 방법 안내');
+    if (SHOTS) await page.screenshot({ path: SHOTS + '/promo.png' });
+    await page.keyboard.press('Space');
+    ok(await S(page, () => SmartAlarm.Nap.st.status) === 'idle', '팝업이 떠 있을 때 Space 단축키가 뒤 화면을 건드리지 않음');
+    if (await page.isHidden('#installPromo')) await S(page, () => SmartAlarm.InstallPromo.show('open')); // Space가 포커스된 '나중에' 버튼을 눌렀다면 다시 띄움
+    await page.click('#installPromo .promo-later');
+    ok(await page.isHidden('#installPromo'), '"나중에" → 닫힘');
+    // 알람이 끝나면 다시 표시
+    await addAlarm(page, { h: 7, m: 0, name: '팝업 테스트', snoozeMax: 2 });
+    const due = await S(page, () => Object.values(SmartAlarm.state.next)[0]);
+    await page.clock.setSystemTime(new Date(due + 300)); await S(page, () => SmartAlarm.tick()); await page.waitForTimeout(300);
+    ok(await ringVisible(page) && await page.isHidden('#installPromo'), '알람이 울리는 동안에는 팝업이 뜨지 않음');
+    await page.click('#ringSnooze'); await page.waitForTimeout(1300);
+    ok(await page.isHidden('#installPromo'), '스누즈 후에는 팝업 없음 (아직 알람이 끝나지 않음)');
+    await page.clock.fastForward('05:01'); await page.waitForTimeout(300);
+    await page.click('#ringDismiss'); await page.waitForTimeout(300);
+    ok(await page.isVisible('#installPromo') && (await page.textContent('#promoSub')).includes('좋은 아침'), '알람을 끄면 설치 권유 팝업 표시');
+    await page.keyboard.press('Escape');
+    ok(await page.isHidden('#installPromo'), 'Esc → 닫힘');
+    // 크롬의 설치 이벤트(beforeinstallprompt)를 흉내 내어 '지금 설치하기' 동작 확인
+    await S(page, () => {
+      const ev = new Event('beforeinstallprompt', { cancelable: true });
+      ev.prompt = () => { window.__prompted = true; return Promise.resolve(); };
+      ev.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(ev);
+      SmartAlarm.InstallPromo.request('open');
+    });
+    await page.waitForSelector('#promoInstall', { state: 'visible' });
+    ok(await page.isHidden('#promoManual'), '설치 가능한 브라우저 → "지금 설치하기" 버튼 표시');
+    await page.click('#promoInstall'); await page.waitForTimeout(300);
+    ok(await S(page, () => window.__prompted === true), '버튼 → 브라우저 설치 창 호출');
+    ok(await page.isHidden('#installPromo'), '설치 수락 → 팝업 닫힘');
+    await page.reload(); await page.waitForFunction(() => window.SmartAlarm); await page.waitForTimeout(2200);
+    ok(await page.isHidden('#installPromo'), '설치한 기기에서는 다음에 열어도 팝업 없음');
+    await ctx.close();
+    // 설치된 앱(standalone)으로 실행 중이면 표시하지 않음
+    const st = await fresh(browser, null, {});
+    await st.page.waitForTimeout(2200);
+    ok(await st.page.isHidden('#installPromo'), '설치된 앱으로 실행 중이면 팝업 없음');
+    await st.ctx.close();
+    // 모바일: 아래에서 올라오는 시트
+    const mb = await fresh(browser, null, { promo: true, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' });
+    await mb.page.waitForSelector('#installPromo', { state: 'visible', timeout: 5000 });
+    ok((await mb.page.textContent('#promoSteps')).includes('전송, 저장, 공유'), '크롬북 → 크롬북용 설치 방법 안내');
+    if (SHOTS) { await mb.page.waitForTimeout(600); await mb.page.screenshot({ path: SHOTS + '/promo-mobile.png' }); }
+    await mb.ctx.close();
+  }
+
   console.log('\n[PWA] Service Worker · 오프라인');
   {
     const ctx = await browser.newContext();
+    await ctx.addInitScript(ASSUME_INSTALLED);
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
     await page.goto(BASE);

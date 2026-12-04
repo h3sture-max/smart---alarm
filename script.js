@@ -12,7 +12,7 @@
   /* ---------------------------------------------------------
      0. 상수
      --------------------------------------------------------- */
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const GRACE_MS = 15 * 60 * 1000;          // 이 시간 안에 늦은 알람은 바로 울림, 이후는 '놓친 알람'
   const NAP_MAX_MS = 30 * 60 * 1000;
   const NAP_MIN_MS = 10 * 1000;
@@ -21,6 +21,7 @@
     settings: 'smartAlarm.settings.v1',
     state: 'smartAlarm.state.v1',
     nap: 'smartAlarm.nap.v1',
+    installed: 'smartAlarm.installed.v1',
   };
   const VIEWS = ['alarms', 'nap', 'history', 'settings'];
   const WD_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1248,9 +1249,9 @@
       } else if (s.kind === 'nap') {
         Nap.onRingDismissed(s, result);
       }
-      this.finish();
+      this.finish(s.kind);
     },
-    finish() {
+    finish(promoReason) {
       const s = this.current;
       this.stopAudio();
       this.closeMission(true);
@@ -1262,6 +1263,7 @@
       $('#ringOverlay').hidden = true;
       WakeLock.remove('ring');
       this.persist();
+      if (promoReason) InstallPromo.request(promoReason);
       renderAlarms(); renderNextSummary();
       updateTitle(Date.now());
     },
@@ -2158,7 +2160,89 @@
      20. PWA (Service Worker 등록, 설치)
      --------------------------------------------------------- */
   let deferredInstall = null;
-  function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+  function isStandalone() {
+    return ['standalone', 'minimal-ui', 'window-controls-overlay', 'fullscreen'].some(m => window.matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
+  }
+  function markInstalled(v) { try { if (v) localStorage.setItem(KEYS.installed, '1'); else localStorage.removeItem(KEYS.installed); } catch (e) { /* 무시 */ } }
+  function installedFlag() { try { return localStorage.getItem(KEYS.installed) === '1'; } catch (e) { return false; } }
+
+  /* 앱 설치 권유 팝업: 앱을 열 때, 알람·파워냅이 끝난 뒤마다 표시합니다.
+     알람이 울리는 중이거나 편집 중·취침 모드일 때는 끝날 때까지 기다렸다가 띄웁니다. */
+  const InstallPromo = {
+    pending: null, reason: null,
+    get isOpen() { return !$('#installPromo').hidden; },
+    shouldShow() {
+      if (!/^https?:$/.test(location.protocol)) return false;   // 파일로 열면 설치 불가
+      if (isStandalone()) return false;                          // 이미 앱으로 실행 중
+      if (installedFlag() && !deferredInstall) return false;     // 이 기기에 이미 설치됨
+      return true;
+    },
+    blocked() { return !!(Ring.current || Editor.isOpen || Confirm.isOpen || Sleep.active); },
+    request(reason) {
+      if (!this.shouldShow()) return;
+      this.pending = reason;
+      this.tryShow();
+    },
+    tryShow() {
+      if (!this.pending || this.blocked()) return;
+      if (!this.shouldShow()) { this.pending = null; return; }
+      const r = this.pending; this.pending = null;
+      this.show(r);
+    },
+    show(reason) {
+      this.reason = reason;
+      $('#promoSub').textContent = {
+        open: '앱으로 설치하면 바탕화면·홈 화면에서 바로 열 수 있어요.',
+        alarm: '좋은 아침이에요! ☀️ 앱으로 설치하면 다음 알람을 더 안정적으로 받을 수 있어요.',
+        nap: '개운하게 쉬셨나요? 😌 앱으로 설치하면 다음 파워냅을 한 번에 시작할 수 있어요.',
+      }[reason] || '앱으로 설치하면 더 편하게 쓸 수 있어요.';
+      this.render();
+      if (!this.isOpen) {
+        $('#installPromo').hidden = false;
+        setTimeout(() => { const b = deferredInstall ? $('#promoInstall') : $('#installPromo .promo-card'); if (b && this.isOpen) b.focus(); }, 60);
+      }
+    },
+    render() {
+      const can = !!deferredInstall;
+      $('#promoInstall').hidden = !can;
+      $('#promoManual').hidden = can;
+      if (!can) $('#promoSteps').innerHTML = installSteps().map(t => `<li>${esc(t)}</li>`).join('');
+    },
+    hide() {
+      const el = $('#installPromo');
+      if (el.contains(document.activeElement)) document.activeElement.blur();
+      el.hidden = true;
+    },
+    async install() {
+      if (!deferredInstall) { this.render(); return; }
+      const ev = deferredInstall;
+      deferredInstall = null;
+      try {
+        await ev.prompt();
+        const choice = await ev.userChoice;
+        if (choice && choice.outcome === 'accepted') { markInstalled(true); this.hide(); toast('설치를 시작했어요. 바탕화면·홈 화면에서 Smart Alarm을 찾아보세요!', 'ok', 5000); }
+        else this.render();
+      } catch (e) { this.render(); }
+      renderInstallStatus();
+    },
+  };
+  function installSteps() {
+    const ua = navigator.userAgent;
+    if (/KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|Line\//i.test(ua)) {
+      return ['지금은 앱 안의 브라우저로 열려 있어요.', '⋮ 또는 공유 메뉴에서 "다른 브라우저로 열기"를 누르세요.', 'Chrome(아이폰은 Safari)에서 다시 열어 설치해 주세요.'];
+    }
+    const iOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (iOS) return ['화면 아래(또는 위)의 공유 버튼(□↑)을 누르세요.', '목록에서 "홈 화면에 추가"를 누르세요.', '오른쪽 위 "추가"를 누르면 끝!'];
+    if (/CrOS/.test(ua)) return ['주소창 오른쪽 끝의 설치 아이콘(⊕)을 누르세요.', '안 보이면 ⋮ 메뉴 → "전송, 저장, 공유" → "Smart Alarm 설치"', '"설치"를 누르면 런처에 아이콘이 생겨요.'];
+    if (/Android/.test(ua)) {
+      if (/SamsungBrowser/.test(ua)) return ['아래쪽 ≡ 메뉴를 누르세요.', '"현재 페이지 추가" → "홈 화면"을 누르세요.'];
+      return ['오른쪽 위 ⋮ 메뉴를 누르세요.', '"앱 설치" 또는 "홈 화면에 추가"를 누르세요.', '"설치"를 누르면 홈 화면에 아이콘이 생겨요.'];
+    }
+    if (/Firefox\//.test(ua)) return ['PC용 Firefox는 앱 설치를 지원하지 않아요.', 'Chrome 또는 Edge로 이 주소를 열어 설치해 주세요.'];
+    if (/Edg\//.test(ua)) return ['주소창 오른쪽의 앱 설치 아이콘을 누르세요.', '안 보이면 … 메뉴 → 앱 → "이 사이트를 앱으로 설치"'];
+    if (/Safari\//.test(ua) && !/Chrome\//.test(ua)) return ['메뉴 막대의 파일 → "Dock에 추가"를 누르세요. (macOS Sonoma 이상)'];
+    return ['주소창 오른쪽 끝의 설치 아이콘(⊕)을 누르세요.', '안 보이면 ⋮ 메뉴 → "전송, 저장, 공유" → "Smart Alarm 설치"'];
+  }
   function renderInstallStatus() {
     const el = $('#installStatus'), btn = $('#btnInstall');
     const isHttp = /^https?:$/.test(location.protocol);
@@ -2170,14 +2254,13 @@
     else el.textContent = '브라우저 주소창의 설치 아이콘(⊕) 또는 메뉴 › "앱 설치"로 설치할 수 있습니다. (이미 설치되었거나 브라우저가 지원하지 않으면 버튼이 표시되지 않습니다)';
   }
   function setupPWA() {
-    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; renderInstallStatus(); });
-    window.addEventListener('appinstalled', () => { deferredInstall = null; renderInstallStatus(); toast('앱이 설치되었습니다.', 'ok'); });
-    $('#btnInstall').addEventListener('click', async () => {
-      if (!deferredInstall) return;
-      deferredInstall.prompt();
-      try { await deferredInstall.userChoice; } catch (e) { /* 무시 */ }
-      deferredInstall = null; renderInstallStatus();
-    });
+    // beforeinstallprompt가 온다 = 아직 설치되지 않았다는 뜻 (설치된 앱이 있으면 Chrome은 이 이벤트를 보내지 않음)
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; markInstalled(false); renderInstallStatus(); if (InstallPromo.isOpen) InstallPromo.render(); });
+    window.addEventListener('appinstalled', () => { deferredInstall = null; markInstalled(true); InstallPromo.hide(); renderInstallStatus(); toast('앱이 설치되었습니다.', 'ok'); });
+    if (isStandalone()) markInstalled(true);
+    $('#btnInstall').addEventListener('click', () => InstallPromo.install());
+    $('#promoInstall').addEventListener('click', () => InstallPromo.install());
+    $$('[data-promo-close]').forEach(b => b.addEventListener('click', () => InstallPromo.hide()));
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('service-worker.js').catch(e => console.warn('Service Worker 등록 실패:', e && e.message));
       navigator.serviceWorker.addEventListener('message', e => {
@@ -2238,6 +2321,7 @@
     if (sec !== lastSec) {
       lastSec = sec;
       updateTitle(now);
+      InstallPromo.tryShow();
       if (visible) {
         renderClock(now);
         updateCountdowns(now);
@@ -2460,6 +2544,7 @@
         else toast('미션을 완료해야 알람이 꺼집니다. 비상시에는 강제 중지를 3초간 누르세요.');
         return;
       }
+      if (InstallPromo.isOpen) { e.preventDefault(); InstallPromo.hide(); return; }
       if (Confirm.isOpen) { e.preventDefault(); Confirm.close(false); return; }
       if (Editor.isOpen) { e.preventDefault(); Editor.close(); return; }
       if (Sleep.active) { e.preventDefault(); Sleep.exit(); return; }
@@ -2469,7 +2554,7 @@
       e.preventDefault(); Ring.mission.submit(); return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(t)) return;
-    if (Ring.current || Confirm.isOpen || Editor.isOpen) return;
+    if (Ring.current || Confirm.isOpen || Editor.isOpen || InstallPromo.isOpen) return;
     const onControl = t && t.closest && t.closest('button, a, summary, label, [role="tab"], input');
     if (e.key === ' ' || e.code === 'Space') {
       if (onControl || Sleep.active) return; // 버튼 위의 Space는 버튼 자체 클릭으로 처리
@@ -2531,7 +2616,8 @@
     if (params.has('nap') || params.has('action')) history.replaceState(null, '', location.pathname + location.hash);
 
     setTimeout(() => $('#splash').classList.add('done'), 350);
-    window.SmartAlarm = { version: APP_VERSION, get alarms() { return alarms; }, get state() { return state; }, get settings() { return settings; }, Nap, Ring, AudioEngine, WakeLock, TZ, nextTrigger, tick };
+    setTimeout(() => InstallPromo.request('open'), 1500);
+    window.SmartAlarm = { version: APP_VERSION, get alarms() { return alarms; }, get state() { return state; }, get settings() { return settings; }, Nap, Ring, AudioEngine, WakeLock, TZ, nextTrigger, tick, InstallPromo };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

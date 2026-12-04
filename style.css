@@ -585,3 +585,35 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 6
 @media (max-width: 720px) {
   #audioBanner { bottom: calc(84px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; text-align: left; }
 }
+
+/* ---------- 앱 설치 권유 팝업 ---------- */
+.promo { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 20px; }
+.promo-card {
+  position: relative; width: min(400px, 100%); max-height: calc(100vh - 40px); overflow-y: auto;
+  text-align: center; padding: 34px 24px 18px; border-radius: 24px;
+  background: radial-gradient(520px 260px at 50% -12%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%), var(--surface);
+  border: 1px solid var(--border-strong); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .7);
+  animation: promoIn .5s cubic-bezier(.2, .9, .25, 1.15);
+}
+@keyframes promoIn { from { opacity: 0; transform: translateY(40px) scale(.94); } to { opacity: 1; transform: none; } }
+.promo-icon { border-radius: 22px; box-shadow: 0 16px 34px -12px var(--accent); animation: promoFloat 3s ease-in-out infinite; }
+@keyframes promoFloat { 50% { transform: translateY(-6px); } }
+.promo-badge {
+  position: absolute; top: 16px; left: 16px; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 99px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; letter-spacing: .04em;
+}
+.promo-x { position: absolute; top: 10px; right: 10px; border: 0; }
+.promo h3 { margin: 14px 0 6px; font-size: 21px; }
+.promo-sub { color: var(--text-2); margin: 0 0 16px; font-size: 14px; }
+.promo-benefits { list-style: none; padding: 0; margin: 0 0 18px; text-align: left; display: grid; gap: 8px; font-size: 14px; }
+.promo-benefits li { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.promo-install { width: 100%; }
+.promo-manual { text-align: left; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; }
+.promo-manual ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.promo-later { width: 100%; margin-top: 8px; border: 0; color: var(--text-3); }
+@media (max-width: 720px) {
+  .promo { align-items: end; padding: 0; }
+  .promo-card { width: 100%; border-radius: 24px 24px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation-name: promoUp; }
+  @keyframes promoUp { from { transform: translateY(100%); } to { transform: none; } }
+}
+.promo-card:focus { outline: none; }

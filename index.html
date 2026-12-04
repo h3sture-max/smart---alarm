@@ -619,6 +619,30 @@
   <button class="sleep-exit" id="sleepExit">취침 모드 해제</button>
 </div>
 
+<!-- ========== 앱 설치 권유 팝업 ========== -->
+<div class="promo" id="installPromo" hidden role="dialog" aria-modal="true" aria-labelledby="promoTitle">
+  <div class="modal-backdrop" data-promo-close></div>
+  <div class="promo-card" tabindex="-1">
+    <span class="promo-badge">무료 앱</span>
+    <button type="button" class="icon-btn promo-x" data-promo-close aria-label="닫기">✕</button>
+    <img src="icons/icon-192.png" alt="" class="promo-icon" width="84" height="84">
+    <h3 id="promoTitle">Smart Alarm 앱 설치</h3>
+    <p class="promo-sub" id="promoSub"></p>
+    <ul class="promo-benefits">
+      <li><span aria-hidden="true">⚡</span> 바탕화면·홈 화면 아이콘으로 바로 실행</li>
+      <li><span aria-hidden="true">🔔</span> 독립된 창이라 실수로 탭을 닫아 알람을 놓칠 일이 줄어요</li>
+      <li><span aria-hidden="true">📴</span> 인터넷이 없어도 열려요</li>
+      <li><span aria-hidden="true">🪶</span> 용량 약 1MB · 설치·삭제 모두 간단</li>
+    </ul>
+    <button type="button" class="btn btn-primary btn-lg promo-install" id="promoInstall">지금 설치하기</button>
+    <div class="promo-manual" id="promoManual" hidden>
+      <strong>이렇게 설치하세요</strong>
+      <ol id="promoSteps"></ol>
+    </div>
+    <button type="button" class="btn btn-ghost promo-later" data-promo-close>나중에</button>
+  </div>
+</div>
+
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="tooltip" id="chartTooltip" role="tooltip" hidden></div>
 
