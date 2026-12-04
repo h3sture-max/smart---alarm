@@ -1,0 +1,13 @@
+{
+  "name": "smart-alarm",
+  "version": "1.0.0",
+  "description": "개인용 알람 및 파워냅 관리 웹앱 (PWA)",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "sounds": "node tools/generate-sounds.js",
+    "icons": "python3 tools/generate-icons.py",
+    "test": "node tests/e2e.js"
+  },
+  "engines": { "node": ">=16" }
+}

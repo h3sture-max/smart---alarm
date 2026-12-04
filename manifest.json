@@ -1,0 +1,25 @@
+{
+  "name": "Smart Alarm – 알람 & 파워냅",
+  "short_name": "Smart Alarm",
+  "description": "정확한 알람, 스누즈, 미션형 알람, 파워냅 타이머를 제공하는 개인용 알람 앱",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#070a14",
+  "theme_color": "#070a14",
+  "categories": ["productivity", "lifestyle", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "20분 파워냅 시작", "short_name": "파워냅 20분", "url": "./?nap=20#nap", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "새 알람 만들기", "short_name": "새 알람", "url": "./?action=new#alarms", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
